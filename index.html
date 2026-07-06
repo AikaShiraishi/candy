@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>線状降飴帯キャッチ！</title>
+<style>
+  body { 
+    font-family: 'Hiragino Maru Gothic ProN', 'Rounded Mplus 1c', 'Comic Sans MS', sans-serif; 
+    text-align: center; 
+    background-color: #ffe4e1; /* ミスティローズ */
+    color: #d81b60; 
+    margin: 0;
+    padding: 10px;
+    touch-action: none; /* スマホでのスクロール防止 */
+  }
+  h1 { 
+    font-size: 24px;
+    margin-bottom: 5px;
+    color: #ff69b4; 
+    text-shadow: 2px 2px 0px #fff;
+  }
+  #game-container { 
+    position: relative;
+    display: inline-block; 
+    margin-top: 10px; 
+  }
+  canvas { 
+    border: 4px solid #ffb6c1; 
+    background-color: #fff0f5; 
+    border-radius: 15px;
+    box-shadow: 0 6px 12px rgba(255, 105, 180, 0.2);
+    display: block;
+  }
+  #ui-layer {
+    position: absolute;
+    top: 10px;
+    left: 15px;
+    right: 15px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 20px;
+    font-weight: bold;
+    color: #d81b60;
+    pointer-events: none;
+    text-shadow: 1px 1px 0px #fff, -1px -1px 0px #fff, 1px -1px 0px #fff, -1px 1px 0px #fff;
+  }
+  #start-screen {
+    position: absolute;
+    top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(255, 255, 255, 0.85);
+    border-radius: 15px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 10;
+  }
+  #start-title {
+    color: #ff69b4;
+    margin-bottom: 10px;
+  }
+  .desc { 
+    font-size: 16px; 
+    margin: 0 0 20px; 
+    color: #555; 
+    line-height: 1.5;
+  }
+  button { 
+    padding: 15px 40px; 
+    font-size: 20px; 
+    font-weight: bold;
+    cursor: pointer; 
+    background-color: #ff69b4; 
+    color: white; 
+    border: none; 
+    border-radius: 30px; 
+    box-shadow: 0 4px 6px rgba(216, 27, 96, 0.3);
+    transition: transform 0.1s, background-color 0.2s;
+  }
+  button:hover { background-color: #ff1493; }
+  button:active { transform: scale(0.95); box-shadow: 0 2px 3px rgba(216, 27, 96, 0.3); }
+</style>
+</head>
+<body>
+  <h1>☁️🍬 線状降飴帯キャッチ！ 🍬☁️</h1>
+  
+  <div id="game-container">
+    <canvas id="gameCanvas" width="400" height="500"></canvas>
+    
+    <div id="ui-layer">
+      <div id="score-display">スコア: 0</div>
+      <div id="time-display">残り: 30秒</div>
+    </div>
+    
+    <div id="start-screen">
+      <h2 id="start-title">あまい飴を集めよう！</h2>
+      <p id="start-desc" class="desc">指やマウスでカゴを動かして<br>空から降ってくる飴をキャッチしてね！</p>
+      <button id="start-btn">ゲームスタート</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI要素の取得
+    const startScreen = document.getElementById('start-screen');
+    const startTitle = document.getElementById('start-title');
+    const startDesc = document.getElementById('start-desc');
+    const startBtn = document.getElementById('start-btn');
+    const scoreDisplay = document.getElementById('score-display');
+    const timeDisplay = document.getElementById('time-display');
+
+    // ゲームの変数
+    let isPlaying = false;
+    let score = 0;
+    let timeLeft = 30;
+    let candies = [];
+    let animationId;
+    let timerId;
+    let spawnerId;
+
+    // カゴ（プレイヤー）の初期設定
+    const basket = {
+      x: 160,
+      y: 430,
+      width: 80,
+      height: 50,
+      color: '#ffb6c1'
+    };
+
+    // 飴の色リスト（ゆめかわいいカラー）
+    const candyColors = ['#ff99cc', '#99ccff', '#cc99ff', '#ffff99', '#99ffcc'];
+
+    // マウス・タッチ操作の連携
+    function moveBasket(e) {
+      if (!isPlaying) return;
+      const rect = canvas.getBoundingClientRect();
+      let clientX = e.clientX;
+      
+      // タッチイベントの対応
+      if (e.touches && e.touches.length > 0) {
+        clientX = e.touches[0].clientX;
+      }
+      
+      let relativeX = clientX - rect.left;
+      
+      // カゴが画面内に収まるように制限
+      if (relativeX > basket.width / 2 && relativeX < canvas.width - basket.width / 2) {
+        basket.x = relativeX - basket.width / 2;
+      }
+    }
+
+    canvas.addEventListener('mousemove', moveBasket);
+    canvas.addEventListener('touchmove', moveBasket, { passive: false });
+
+    // 飴を生成する関数
+    function spawnCandy() {
+      if (!isPlaying) return;
+      
+      const x = Math.random() * (canvas.width - 30) + 15;
+      const speed = Math.random() * 3 + 2; // 落下速度
+      const color = candyColors[Math.floor(Math.random() * candyColors.length)];
+      
+      candies.push({ x: x, y: 50, radius: 12, speed: speed, color: color });
+      
+      // ランダムな間隔で次を生成
+      spawnerId = setTimeout(spawnCandy, Math.random() * 400 + 200);
+    }
+
+    // カゴを描画
+    function drawBasket() {
+      // 持ち手
+      ctx.beginPath();
+      ctx.arc(basket.x + basket.width / 2, basket.y, basket.width / 2 - 5, Math.PI, 0);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#d81b60';
+      ctx.stroke();
+
+      // カゴ本体
+      ctx.fillStyle = basket.color;
+      ctx.beginPath();
+      ctx.moveTo(basket.x, basket.y);
+      ctx.lineTo(basket.x + basket.width, basket.y);
+      ctx.lineTo(basket.x + basket.width - 10, basket.y + basket.height);
+      ctx.lineTo(basket.x + 10, basket.y + basket.height);
+      ctx.closePath();
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#d81b60';
+      ctx.stroke();
+      
+      // カゴの模様（リボン）
+      ctx.fillStyle = '#ff69b4';
+      ctx.beginPath();
+      ctx.arc(basket.x + basket.width / 2, basket.y + 15, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(basket.x + basket.width / 2, basket.y + 15);
+      ctx.lineTo(basket.x + basket.width / 2 - 15, basket.y + 5);
+      ctx.lineTo(basket.x + basket.width / 2 - 15, basket.y + 25);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(basket.x + basket.width / 2, basket.y + 15);
+      ctx.lineTo(basket.x + basket.width / 2 + 15, basket.y + 5);
+      ctx.lineTo(basket.x + basket.width / 2 + 15, basket.y + 25);
+      ctx.fill();
+    }
+
+    // 飴を描画
+    function drawCandies() {
+      for (let i = 0; i < candies.length; i++) {
+        let c = candies[i];
+        
+        // 包み紙（左）
+        ctx.fillStyle = c.color;
+        ctx.beginPath();
+        ctx.moveTo(c.x - c.radius + 2, c.y);
+        ctx.lineTo(c.x - c.radius - 8, c.y - 8);
+        ctx.lineTo(c.x - c.radius - 8, c.y + 8);
+        ctx.fill();
+        
+        // 包み紙（右）
+        ctx.beginPath();
+        ctx.moveTo(c.x + c.radius - 2, c.y);
+        ctx.lineTo(c.x + c.radius + 8, c.y - 8);
+        ctx.lineTo(c.x + c.radius + 8, c.y + 8);
+        ctx.fill();
+
+        // 飴の本体
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#fff';
+        ctx.stroke();
+      }
+    }
+
+    // 雲を描画
+    function drawClouds() {
+      ctx.fillStyle = '#fff0f5'; 
+      ctx.shadowColor = 'rgba(255, 105, 180, 0.3)'; 
+      ctx.shadowBlur = 15;
+      
+      for (let i = 0; i <= canvas.width; i += 40) {
+        ctx.beginPath();
+        ctx.arc(i, 20, 30, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+    }
+
+    // ゲームのメインループ
+    function update() {
+      if (!isPlaying) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      drawClouds();
+      
+      // 飴の移動と当たり判定
+      for (let i = candies.length - 1; i >= 0; i--) {
+        candies[i].y += candies[i].speed;
+
+        // キャッチ判定（カゴの範囲に入ったか）
+        if (candies[i].y + candies[i].radius >= basket.y && 
+            candies[i].y <= basket.y + basket.height &&
+            candies[i].x >= basket.x && 
+            candies[i].x <= basket.x + basket.width) {
+          
+          score += 10;
+          scoreDisplay.innerText = `スコア: ${score}`;
+          candies.splice(i, 1); 
+          continue;
+        }
+
+        // 画面外に落ちた飴を消す
+        if (candies[i].y > canvas.height) {
+          candies.splice(i, 1);
+        }
+      }
+
+      drawCandies();
+      drawBasket();
+
+      animationId = requestAnimationFrame(update);
+    }
+
+    // タイマー処理
+    function updateTimer() {
+      timeLeft--;
+      timeDisplay.innerText = `残り: ${timeLeft}秒`;
+      
+      if (timeLeft <= 0) {
+        endGame();
+      }
+    }
+
+    // ゲームスタート処理
+    function startGame() {
+      // 状態の初期化
+      isPlaying = true;
+      score = 0;
+      timeLeft = 30;
+      candies = [];
+      
+      scoreDisplay.innerText = `スコア: ${score}`;
+      timeDisplay.innerText = `残り: ${timeLeft}秒`;
+      
+      // スタート画面を隠す
+      startScreen.style.display = 'none';
+      
+      // ループとタイマーの開始
+      spawnCandy();
+      update();
+      timerId = setInterval(updateTimer, 1000);
+    }
+
+    // ゲーム終了処理
+    function endGame() {
+      isPlaying = false;
+      cancelAnimationFrame(animationId);
+      clearInterval(timerId);
+      clearTimeout(spawnerId);
+      
+      // リザルト画面のテキストを更新して表示
+      startTitle.innerText = 'タイムアップ！';
+      startDesc.innerHTML = `<span style="font-size: 24px; font-weight: bold; color: #d81b60;">最終スコア: ${score}</span><br>たくさんあつめられたかな？`;
+      startBtn.innerText = 'もういっかい！';
+      
+      startScreen.style.display = 'flex';
+    }
+
+    // ボタンにイベントを紐付け
+    startBtn.addEventListener('click', startGame);
+
+    // 起動時の初期描画（背景と雲・カゴだけ見せておく）
+    drawClouds();
+    drawBasket();
+  </script>
+</body>
+</html>
